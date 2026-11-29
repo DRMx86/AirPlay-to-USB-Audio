@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p firmware
-          cp build/merged-binary.bin firmware/webradio-usb-dac-esp32s3-merged.bin
+          cp build/merged-binary.bin firmware/webradio-usb-dac-esp32s3-n8r2-merged.bin
           for f in \
             build/bootloader/bootloader.bin \
             build/partition_table/partition-table.bin \
