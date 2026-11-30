@@ -33,6 +33,15 @@ h2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
 .pill.setup i{background:var(--warn)}
 .pill.wait i{background:var(--warn);animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.25}}
+.pill.off i{background:var(--err);box-shadow:0 0 0 3px rgba(248,113,113,.15)}
+
+/* USB audio device status, same LED look as the Online pill */
+.usb{margin:-6px 2px 20px}
+.usb .pill{display:inline-flex;max-width:100%;white-space:normal;overflow-wrap:anywhere;padding:4px 12px 4px 10px;font-size:12px}
+.usb .pill i{flex:none}
+.usb .pill.on{color:var(--text)}
+
+footer{margin-top:8px;text-align:center;font-size:11px;letter-spacing:.04em;color:var(--muted);opacity:.6}
 
 /* two columns when the window is wide: iPad, iPhone landscape, Mac Safari */
 .cols{display:grid;grid-template-columns:minmax(0,1fr);column-gap:20px;align-items:start}
@@ -161,6 +170,10 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
           <button id="playbtn" class="btn danger block" type="button">Stop</button>
         </section>
 
+        <div id="usb" class="usb" aria-live="polite">
+          <div id="usbpill" class="pill off" role="status"><i></i><span>No USB audio device</span></div>
+        </div>
+
         <section id="vol" class="card">
           <div class="vol"><h2>Volume</h2><output id="volv" for="volr">0%</output></div>
           <div class="volrow">
@@ -216,6 +229,8 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
     </div>
     <div id="logbox" role="log" aria-live="off" data-hint=""></div>
   </section>
+
+  <footer>USB WebRadio by DRM</footer>
 </main>
 
 <script>
@@ -241,7 +256,7 @@ const quality=r=>r>-55?"Excellent":r>-65?"Good":r>-75?"Fair":"Weak";
 /* the panels that are hidden while a Wi-Fi change is in progress */
 function setWorking(w){
   working=w;
-  for(const id of ["#np","#vol","#stations","#picker"])$(id).hidden=w;
+  for(const id of ["#np","#usb","#vol","#stations","#picker"])$(id).hidden=w;
   if(w)$("#now").hidden=true;
 }
 
@@ -263,6 +278,9 @@ function showStatus(s){
     $("#k-sig").textContent=s.rssi?quality(s.rssi):"-";
   }
   curVol=s.volume;
+  const up=$("#usbpill");
+  up.className="pill "+(s.dac?"on":"off");
+  up.lastChild.textContent=s.dac?(s.dacname||"USB audio device"):"No USB audio device";
   if(Date.now()-lastVol>2500){setVol(s.volume)}
   updLast();
   $("#volnote").textContent=!s.dac?"No USB speaker connected.":
