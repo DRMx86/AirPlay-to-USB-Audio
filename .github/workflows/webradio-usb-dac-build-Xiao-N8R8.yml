@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build web radio firmware (esp32s3)
+    name: Build web radio firmware (esp32s3 xiao)
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:v5.5.2
