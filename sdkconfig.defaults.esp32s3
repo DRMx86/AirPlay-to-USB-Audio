@@ -4,6 +4,10 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
 CONFIG_SPIRAM_MODE_OCT=y
 
+# Flash: DIO at 40 MHz (80 MHz gave corrupt partition-table reads on this board)
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
+
 # USB DAC output (ESP32-S3 is the USB host; UAC 1.0 and 2.0 dongles).
 # Radio streams at other rates (usually 44.1 kHz) are resampled to this rate.
 CONFIG_OUTPUT_SAMPLE_RATE_HZ=48000
