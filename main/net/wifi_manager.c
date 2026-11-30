@@ -554,12 +554,14 @@ static esp_err_t networks_get(httpd_req_t *req) {
 }
 
 static esp_err_t status_get(httpd_req_t *req) {
-  char buf[560];
+  char buf[720];
   jbuf_t j = {.p = buf, .cap = sizeof(buf)};
   buf[0] = '\0';
 
   audio_output_stats_t out;
   audio_output_get_stats(&out);
+  char dacname[64];
+  audio_output_get_dac_name(dacname, sizeof(dacname));
 
   int rssi = 0;
   if (s_connected) {
@@ -590,6 +592,8 @@ static esp_err_t status_get(httpd_req_t *req) {
   j_raw(&j, out.hw_volume ? "true" : "false");
   j_raw(&j, ",\"dac\":");
   j_raw(&j, out.connected ? "true" : "false");
+  j_raw(&j, ",\"dacname\":");
+  j_str(&j, out.connected ? dacname : "");
   j_raw(&j, ",\"attempt\":");
   j_int(&j, (int)s_attempt);
   j_raw(&j, ",\"result\":");
