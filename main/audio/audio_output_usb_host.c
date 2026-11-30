@@ -632,6 +632,98 @@ static esp_err_t uac_mixer_set_db(uint8_t mixer_id, uint8_t in_ch,
                         (uint16_t)((mixer_id << 8) | s_ac_iface), d, 2);
 }
 
+/* ── Device name (shown on the web page) ─────────────────────────────────── */
+#define DAC_NAME_MAX 64
+
+static char s_dac_name[DAC_NAME_MAX];
+static portMUX_TYPE s_name_mux = portMUX_INITIALIZER_UNLOCKED;
+
+/* USB string descriptor (UTF-16LE) -> UTF-8 in `out`.  Control characters are
+ * dropped, characters outside the BMP become '?', trailing blanks are trimmed.
+ * Returns the resulting length (0 if there is no usable text). */
+static size_t usb_str_to_utf8(const usb_str_desc_t *d, char *out, size_t cap) {
+  size_t o = 0;
+  if (cap == 0) {
+    return 0;
+  }
+  if (d && d->bLength >= 4) {
+    const uint8_t *raw = (const uint8_t *)d;
+    size_t n = ((size_t)d->bLength - 2u) / 2u;
+    for (size_t i = 0; i < n; i++) {
+      uint16_t u;
+      memcpy(&u, raw + 2 + 2 * i, sizeof(u));
+      if (u < 0x20) {
+        continue;
+      }
+      if (u < 0x80) {
+        if (o + 1 >= cap) {
+          break;
+        }
+        out[o++] = (char)u;
+      } else if (u < 0x800) {
+        if (o + 2 >= cap) {
+          break;
+        }
+        out[o++] = (char)(0xC0 | (u >> 6));
+        out[o++] = (char)(0x80 | (u & 0x3F));
+      } else if (u >= 0xD800 && u <= 0xDFFF) {
+        if (o + 1 >= cap) {
+          break;
+        }
+        out[o++] = '?';
+      } else {
+        if (o + 3 >= cap) {
+          break;
+        }
+        out[o++] = (char)(0xE0 | (u >> 12));
+        out[o++] = (char)(0x80 | ((u >> 6) & 0x3F));
+        out[o++] = (char)(0x80 | (u & 0x3F));
+      }
+    }
+  }
+  while (o > 0 && out[o - 1] == ' ') {
+    o--;
+  }
+  out[o] = '\0';
+  return o;
+}
+
+static void set_dac_name(const char *name) {
+  portENTER_CRITICAL(&s_name_mux);
+  strlcpy(s_dac_name, name, sizeof(s_dac_name));
+  portEXIT_CRITICAL(&s_name_mux);
+}
+
+/* Product string, else manufacturer string, else "USB audio device (VID:PID)"
+ */
+static void read_dac_name(void) {
+  char name[DAC_NAME_MAX] = "";
+  usb_device_info_t info;
+  if (usb_host_device_info(s_dev, &info) == ESP_OK) {
+    if (usb_str_to_utf8(info.str_desc_product, name, sizeof(name)) == 0) {
+      usb_str_to_utf8(info.str_desc_manufacturer, name, sizeof(name));
+    }
+  }
+  if (name[0] == '\0') {
+    const usb_device_desc_t *dd = NULL;
+    if (usb_host_get_device_descriptor(s_dev, &dd) == ESP_OK && dd) {
+      snprintf(name, sizeof(name), "USB audio device (%04x:%04x)",
+               (unsigned)dd->idVendor, (unsigned)dd->idProduct);
+    }
+  }
+  set_dac_name(name);
+  ESP_LOGI(TAG, "USB DAC name: \"%s\"", name);
+}
+
+void audio_output_get_dac_name(char *buf, size_t cap) {
+  if (!buf || cap == 0) {
+    return;
+  }
+  portENTER_CRITICAL(&s_name_mux);
+  strlcpy(buf, s_dac_name, cap);
+  portEXIT_CRITICAL(&s_name_mux);
+}
+
 /* ── Device setup / teardown ─────────────────────────────────────────────── */
 static void setup_device(uint8_t addr) {
   if (usb_host_device_open(s_client, addr, &s_dev) != ESP_OK) {
@@ -649,6 +741,7 @@ static void setup_device(uint8_t addr) {
                   "output device, or it needs high-speed USB)");
     goto fail_close;
   }
+  read_dac_name();
   ESP_LOGI(TAG,
            "UAC %u.0 DAC: iface=%u alt=%u ep=0x%02x mps=%u slot=%d-bit | AC "
            "iface=%u clocks=%d FUs=%d mixer=%u",
@@ -765,6 +858,7 @@ static void setup_device(uint8_t addr) {
   return;
 
 fail_close:
+  set_dac_name("");
   s_hw_volume = false;
   volume_update_sw_gain();
   usb_host_device_close(s_client, s_dev);
@@ -774,6 +868,7 @@ fail_close:
 static void teardown_device(void) {
   s_iso_running = false;
   s_primed = false;
+  set_dac_name("");
   s_hw_volume = false;
   volume_update_sw_gain();
   vTaskDelay(pdMS_TO_TICKS(5)); /* let in-flight callbacks settle */

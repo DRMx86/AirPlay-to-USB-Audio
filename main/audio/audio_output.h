@@ -69,3 +69,13 @@ int audio_output_get_volume_percent(void);
  * Snapshot of buffer state and error counters.
  */
 void audio_output_get_stats(audio_output_stats_t *stats);
+
+/**
+ * Name of the attached USB audio device, as UTF-8: its product string, else
+ * its manufacturer string, else "USB audio device (VID:PID)".  Empty when no
+ * DAC is set up.  Safe to call from any task.
+ *
+ * @param buf  Receives the NUL-terminated name
+ * @param cap  Size of buf in bytes (names are cut to fit)
+ */
+void audio_output_get_dac_name(char *buf, size_t cap);
