@@ -79,7 +79,7 @@ This repository commits a generated `sdkconfig`, and it takes precedence over th
 `sdkconfig.defaults*` files. If you built an earlier version in the same checkout and the
 component manager complains, delete `managed_components/` (and `dependencies.lock`).
 
-The GitHub Actions workflow for this branch (`.github/workflows/webradio-usb-dac-build.yml`,
+The GitHub Actions workflow for this branch (`.github/workflows/webradio-usb-dac-build-Xiao-N8R8.yml`,
 artifact `webradio-usb-dac-esp32s3-firmware`) builds from the committed `sdkconfig`. Because Wi-Fi
 is set up on the device, a CI-built image works like a local one.
 

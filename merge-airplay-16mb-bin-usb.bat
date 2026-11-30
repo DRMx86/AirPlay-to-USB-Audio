@@ -77,7 +77,7 @@ echo.
 if exist "build\ota_data_initial.bin" (
     if exist "build\storage.bin" (
         python -m esptool --chip %CHIP% merge_bin -o %MERGED_BIN% ^
-            --flash_mode dio --flash_freq 80m --flash_size 16MB ^
+            --flash_mode dio --flash_freq 80m --flash_size 8MB ^
             %BOOTLOADER_OFFSET% build\bootloader\bootloader.bin ^
             %PARTTABLE_OFFSET% build\partition_table\partition-table.bin ^
             %OTADATA_OFFSET% build\ota_data_initial.bin ^
@@ -85,7 +85,7 @@ if exist "build\ota_data_initial.bin" (
             %STORAGE_OFFSET% build\storage.bin
     ) else (
         python -m esptool --chip %CHIP% merge_bin -o %MERGED_BIN% ^
-            --flash_mode dio --flash_freq 80m --flash_size 16MB ^
+            --flash_mode dio --flash_freq 80m --flash_size 8MB ^
             %BOOTLOADER_OFFSET% build\bootloader\bootloader.bin ^
             %PARTTABLE_OFFSET% build\partition_table\partition-table.bin ^
             %OTADATA_OFFSET% build\ota_data_initial.bin ^
@@ -93,7 +93,7 @@ if exist "build\ota_data_initial.bin" (
     )
 ) else (
     python -m esptool --chip %CHIP% merge_bin -o %MERGED_BIN% ^
-        --flash_mode dio --flash_freq 80m --flash_size 16MB ^
+        --flash_mode dio --flash_freq 80m --flash_size 8MB ^
         %BOOTLOADER_OFFSET% build\bootloader\bootloader.bin ^
         %PARTTABLE_OFFSET% build\partition_table\partition-table.bin ^
         %APP_OFFSET% build\airplay2-receiver.bin
