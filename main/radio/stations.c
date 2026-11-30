@@ -2,7 +2,7 @@
 
 /* The first entry is played at boot.  Add more stations below it. */
 const radio_station_t g_stations[] = {
-    {"Monster RX", "https://in-icecast.eradioportal.com:8443/monsterrrx"},
+    {"Monster Radio RX93.1", "https://in-icecast.eradioportal.com:8443/monsterrrx"},
     {"Win Radio 91.5", "https://stream.zeno.fm/2ss1hgnu6hhvv"},
     {"Magic 89.9", "https://stream-161.zeno.fm/sh37pvfd938uv"},
     {"Asia Dream Radio (Japan Hits)", "https://quincy.torontocast.com:2020/;"},
