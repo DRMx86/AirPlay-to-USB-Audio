@@ -12,3 +12,6 @@ CONFIG_USB_HOST_VBUS_EN_GPIO=-1
 
 # Wi-Fi is set up from the web page (open the "WebRadio" network on first boot);
 # credentials are stored in the device's flash, not in this file.
+
+# USB host owns the native USB port: no log mirror to USB-Serial/JTAG (console on UART0)
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
