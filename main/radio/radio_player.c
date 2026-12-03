@@ -49,7 +49,14 @@
 #error "CONFIG_RADIO_FLAC_PREBUFFER_KB must be smaller than CONFIG_RADIO_BUFFER_KB"
 #endif
 
-#define BITRATE_WINDOW_MS 2000
+#define BITRATE_WINDOW_MS 4000
+/* VBR detection: the measured bitrate of the last BR_HIST windows.  A constant
+ * bitrate stream varies by only a few percent (chunk granularity); a VBR or
+ * FLAC stream varies much more. */
+#define BR_HIST          6
+#define BR_MIN_SAMPLES   4
+#define BR_VBR_SET_PCT   12 /* (max-min)/mean above this: variable */
+#define BR_VBR_CLEAR_PCT 7  /* ...and below this again: constant */
 
 #define NET_CHUNK_BYTES 2048
 #define DEC_CHUNK_BYTES 2048
@@ -88,6 +95,7 @@ static volatile uint32_t s_rate;
 static volatile uint8_t s_channels;
 static volatile uint32_t s_bitrate_hdr;  /* icy-br header (kbit/s), 0 = none */
 static volatile uint32_t s_bitrate_kbps; /* bitrate shown on the page */
+static volatile bool s_vbr;              /* the stream has a variable bitrate */
 static char s_title[96];
 
 /* ── HTTP ────────────────────────────────────────────────────────────────── */
@@ -396,6 +404,71 @@ static void net_task(void *arg) {
 
 /* ── Decoder ─────────────────────────────────────────────────────────────── */
 
+/* Common CBR rates: a measured 127.6 kbit/s is shown as the 128 it really is. */
+static uint32_t snap_bitrate(uint32_t kbps) {
+  static const uint16_t k_rates[] = {32,  40,  48,  56,  64,  80,  96,
+                                     112, 128, 160, 192, 224, 256, 320};
+  for (size_t i = 0; i < sizeof(k_rates) / sizeof(k_rates[0]); i++) {
+    uint32_t r = k_rates[i];
+    uint32_t diff = kbps > r ? kbps - r : r - kbps;
+    if (diff * 100 <= r * 4) { /* within 4 % */
+      return r;
+    }
+  }
+  return kbps;
+}
+
+typedef struct {
+  uint32_t hist[BR_HIST];
+  size_t n;    /* samples held */
+  size_t head; /* next slot */
+} br_state_t;
+
+static void br_reset(br_state_t *b) {
+  memset(b, 0, sizeof(*b));
+  s_vbr = false;
+  s_bitrate_kbps = s_bitrate_hdr;
+}
+
+/* Feed one measured window (kbit/s); updates s_vbr and s_bitrate_kbps.
+ * Constant bitrate: a steady number (the icy-br value, else the snapped
+ * average).  Variable bitrate: the live measured value, so it moves. */
+static void br_update(br_state_t *b, uint32_t measured) {
+  b->hist[b->head] = measured;
+  b->head = (b->head + 1) % BR_HIST;
+  if (b->n < BR_HIST) {
+    b->n++;
+  }
+  uint32_t lo = UINT32_MAX, hi = 0;
+  uint64_t sum = 0;
+  for (size_t i = 0; i < b->n; i++) {
+    uint32_t v = b->hist[i];
+    lo = v < lo ? v : lo;
+    hi = v > hi ? v : hi;
+    sum += v;
+  }
+  uint32_t avg = (uint32_t)(sum / b->n);
+
+  if (s_codec == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC) {
+    s_vbr = true; /* lossless: always variable */
+  } else if (b->n >= BR_MIN_SAMPLES && avg > 0) {
+    uint32_t spread_pct = (uint32_t)((uint64_t)(hi - lo) * 100 / avg);
+    if (!s_vbr && spread_pct > BR_VBR_SET_PCT) {
+      s_vbr = true;
+    } else if (s_vbr && spread_pct < BR_VBR_CLEAR_PCT) {
+      s_vbr = false;
+    }
+  }
+
+  if (s_vbr) {
+    s_bitrate_kbps = measured;
+  } else if (s_bitrate_hdr > 0) {
+    s_bitrate_kbps = s_bitrate_hdr;
+  } else {
+    s_bitrate_kbps = snap_bitrate(avg);
+  }
+}
+
 typedef struct {
   esp_audio_simple_dec_handle_t dec;
   esp_audio_simple_dec_type_t type;
@@ -427,6 +500,7 @@ static void dec_close(dec_state_t *d) {
   d->resampling = false;
   s_rate = 0;
   s_bitrate_kbps = 0;
+  s_vbr = false;
   s_channels = 0;
   audio_resample_destroy();
 }
@@ -686,6 +760,8 @@ static void dec_task(void *arg) {
   bool prebuffering = true;
   uint32_t meas_bytes = 0;
   TickType_t meas_start = xTaskGetTickCount();
+  br_state_t br;
+  br_reset(&br);
 
   while (true) {
     if (s_gen != d.gen) {
@@ -698,6 +774,7 @@ static void dec_task(void *arg) {
       prebuffering = true;
       meas_bytes = 0;
       meas_start = xTaskGetTickCount();
+      br_reset(&br);
       s_dec_gen = d.gen;
       continue;
     }
@@ -710,6 +787,7 @@ static void dec_task(void *arg) {
         prebuffering = false;
         meas_bytes = 0;
         meas_start = xTaskGetTickCount();
+        br_reset(&br);
         ESP_LOGI(TAG, "Buffered %u KB, starting playback",
                  (unsigned)(need / 1024));
       } else {
@@ -725,8 +803,8 @@ static void dec_task(void *arg) {
     }
 
     /* The decoder is paced to playback speed, so the bytes it consumes per
-     * second are the stream's real bitrate (used when the server sends no
-     * icy-br header, and always for FLAC, which varies). */
+     * second are the stream's real bitrate.  br_update() tells constant from
+     * variable bitrate and shows the live value only for variable streams. */
     meas_bytes += (uint32_t)n;
     TickType_t now = xTaskGetTickCount();
     if ((now - meas_start) >= pdMS_TO_TICKS(BITRATE_WINDOW_MS)) {
@@ -734,9 +812,7 @@ static void dec_task(void *arg) {
       uint32_t measured = (uint32_t)(((uint64_t)meas_bytes * 8 + ms / 2) / ms);
       meas_bytes = 0;
       meas_start = now;
-      bool use_hdr =
-          s_bitrate_hdr > 0 && s_codec != ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC;
-      s_bitrate_kbps = use_hdr ? s_bitrate_hdr : measured;
+      br_update(&br, measured);
     }
 
     if (!d.dec && !dec_open(&d, s_codec)) {
@@ -820,6 +896,7 @@ void radio_player_get_stats(radio_player_stats_t *stats) {
                      : "-";
   stats->sample_rate = s_rate;
   stats->bitrate_kbps = s_rate ? s_bitrate_kbps : 0;
+  stats->vbr = s_rate ? s_vbr : false;
   stats->channels = s_channels;
   stats->buffered_bytes =
       s_sb ? (uint32_t)xStreamBufferBytesAvailable(s_sb) : 0;

@@ -455,14 +455,14 @@ $("#volboot").onchange=e=>{
 };
 
 /* ---- now playing and stations ---- */
-let sd={current:0,streaming:false,paused:false,title:"",lastvol:-1,volboot:false,stations:[],bitrate:0,rate:0};
+let sd={current:0,streaming:false,paused:false,title:"",lastvol:-1,volboot:false,stations:[],bitrate:0,vbr:false,rate:0};
 function fmtRate(hz){const k=(hz/1000).toFixed(2).replace(/0+$/,"").replace(/\.$/,"");return k+"kHz"}
 function renderNow(){
   const name=sd.stations[sd.current]||"";
   const state=sd.paused?"Stopped":sd.streaming?"Playing":"Connecting";
   $("#npname").textContent=name||"-";
   const fmt=[];
-  if(sd.streaming&&!sd.paused){if(sd.bitrate>0)fmt.push(sd.bitrate+"kbps");if(sd.rate>0)fmt.push(fmtRate(sd.rate))}
+  if(sd.streaming&&!sd.paused){if(sd.bitrate>0)fmt.push((sd.vbr?"VBR ":"")+sd.bitrate+"kbps");if(sd.rate>0)fmt.push(fmtRate(sd.rate))}
   $("#npfmt").textContent=fmt.join(" · ");
   $("#nptitle").textContent=sd.paused?"":sd.streaming?(sd.title||""):"Connecting to the stream…";
   const s=$("#npstate");
@@ -499,13 +499,13 @@ async function refreshStations(){
 }
 async function pickStation(i){
   if(i===sd.current&&sd.streaming&&!sd.paused)return;
-  sd.current=i;sd.streaming=false;sd.paused=false;sd.title="";sd.bitrate=0;sd.rate=0;renderAll();
+  sd.current=i;sd.streaming=false;sd.paused=false;sd.title="";sd.bitrate=0;sd.vbr=false;sd.rate=0;renderAll();
   try{await post("/api/station",{index:i})}catch(_){}
   setTimeout(refreshStations,1500);
 }
 $("#playbtn").onclick=async()=>{
   const stop=!sd.paused;
-  sd.paused=stop;if(stop){sd.streaming=false;sd.title="";sd.bitrate=0;sd.rate=0}
+  sd.paused=stop;if(stop){sd.streaming=false;sd.title="";sd.bitrate=0;sd.vbr=false;sd.rate=0}
   renderAll();
   try{await post("/api/play",{state:stop?"stop":"play"})}catch(_){}
   setTimeout(refreshStations,stop?400:1500);

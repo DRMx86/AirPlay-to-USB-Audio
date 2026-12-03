@@ -854,6 +854,8 @@ static esp_err_t stations_get(httpd_req_t *req) {
   j_str(&j, st.codec);
   j_raw(&j, ",\"bitrate\":");
   j_int(&j, (int)st.bitrate_kbps);
+  j_raw(&j, ",\"vbr\":");
+  j_raw(&j, st.vbr ? "true" : "false");
   j_raw(&j, ",\"rate\":");
   j_int(&j, (int)st.sample_rate);
   j_raw(&j, ",\"stations\":[");

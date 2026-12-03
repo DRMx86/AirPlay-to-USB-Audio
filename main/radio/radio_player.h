@@ -24,6 +24,7 @@ typedef struct {
   uint32_t sample_rate; /* sample rate of the stream, 0 if not decoded yet */
   uint8_t channels;
   uint32_t bitrate_kbps; /* kbit/s of the compressed stream, 0 if unknown */
+  bool vbr;              /* variable bitrate (bitrate_kbps then follows it) */
   uint32_t buffered_bytes; /* compressed bytes waiting for the decoder */
   uint32_t capacity_bytes; /* size of that buffer */
   uint32_t reconnects;     /* connection attempts after the first */
