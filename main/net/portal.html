@@ -96,7 +96,9 @@ input::placeholder{color:#5d6773}
   display:flex;align-items:center;gap:8px}
 .npstate.play{color:var(--accent)}
 .npstate.wait{color:var(--warn)}
-.npname{font-size:20px;font-weight:650;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}
+.npline{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.npname{font-size:20px;font-weight:650;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere;min-width:0}
+.npfmt{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--muted);white-space:nowrap;text-align:right}
 .nptitle{font-size:15px;color:var(--muted);margin:4px 0 14px;min-height:22px;overflow-wrap:anywhere}
 .bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
 .bars b{width:3px;background:var(--accent);border-radius:1px;animation:eq .9s ease-in-out infinite}
@@ -165,7 +167,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
       <div class="col">
         <section id="np" class="card np" aria-live="polite">
           <div class="top"><h2>Now playing</h2><span id="npstate" class="npstate"></span></div>
-          <p id="npname" class="npname">-</p>
+          <div class="npline"><p id="npname" class="npname">-</p><span id="npfmt" class="npfmt"></span></div>
           <p id="nptitle" class="nptitle"></p>
           <button id="playbtn" class="btn danger block" type="button">Stop</button>
         </section>
@@ -453,11 +455,15 @@ $("#volboot").onchange=e=>{
 };
 
 /* ---- now playing and stations ---- */
-let sd={current:0,streaming:false,paused:false,title:"",lastvol:-1,volboot:false,stations:[]};
+let sd={current:0,streaming:false,paused:false,title:"",lastvol:-1,volboot:false,stations:[],bitrate:0,rate:0};
+function fmtRate(hz){const k=(hz/1000).toFixed(2).replace(/0+$/,"").replace(/\.$/,"");return k+"kHz"}
 function renderNow(){
   const name=sd.stations[sd.current]||"";
   const state=sd.paused?"Stopped":sd.streaming?"Playing":"Connecting";
   $("#npname").textContent=name||"-";
+  const fmt=[];
+  if(sd.streaming&&!sd.paused){if(sd.bitrate>0)fmt.push(sd.bitrate+"kbps");if(sd.rate>0)fmt.push(fmtRate(sd.rate))}
+  $("#npfmt").textContent=fmt.join(" · ");
   $("#nptitle").textContent=sd.paused?"":sd.streaming?(sd.title||""):"Connecting to the stream…";
   const s=$("#npstate");
   s.className="npstate "+(sd.paused?"":sd.streaming?"play":"wait");
@@ -493,13 +499,13 @@ async function refreshStations(){
 }
 async function pickStation(i){
   if(i===sd.current&&sd.streaming&&!sd.paused)return;
-  sd.current=i;sd.streaming=false;sd.paused=false;sd.title="";renderAll();
+  sd.current=i;sd.streaming=false;sd.paused=false;sd.title="";sd.bitrate=0;sd.rate=0;renderAll();
   try{await post("/api/station",{index:i})}catch(_){}
   setTimeout(refreshStations,1500);
 }
 $("#playbtn").onclick=async()=>{
   const stop=!sd.paused;
-  sd.paused=stop;if(stop){sd.streaming=false;sd.title=""}
+  sd.paused=stop;if(stop){sd.streaming=false;sd.title="";sd.bitrate=0;sd.rate=0}
   renderAll();
   try{await post("/api/play",{state:stop?"stop":"play"})}catch(_){}
   setTimeout(refreshStations,stop?400:1500);

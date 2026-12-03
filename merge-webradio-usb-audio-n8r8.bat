@@ -10,7 +10,7 @@ setlocal
 set IDF_EXPORT=C:\Espressif\frameworks\esp-idf-v5.5\export.bat
 set PROJECT_DIR=%~dp0
 set CHIP=esp32s3
-set MERGED_BIN=merged-webradio-xiao.bin
+set MERGED_BIN=merged-webradio-usb-audio-n8r8.bin
 
 :: Must match the build output ("idf.py build" prints these) and
 :: sdkconfig.defaults.esp32s3 (DIO, 40 MHz, 8 MB).
@@ -27,7 +27,7 @@ if errorlevel 1 (
 )
 
 cd /d "%PROJECT_DIR%"
-for %%F in (build\bootloader\bootloader.bin build\partition_table\partition-table.bin build\ota_data_initial.bin build\webradio-usb-dac.bin) do (
+for %%F in (build\bootloader\bootloader.bin build\partition_table\partition-table.bin build\ota_data_initial.bin build\webradio-usb-audio-n8r8.bin) do (
     if not exist "%%F" (
         echo [ERROR] %%F not found. Run "idf.py build" first.
         pause
@@ -40,7 +40,7 @@ python -m esptool --chip %CHIP% merge_bin -o %MERGED_BIN% ^
     %BOOTLOADER_OFFSET% build\bootloader\bootloader.bin ^
     %PARTTABLE_OFFSET% build\partition_table\partition-table.bin ^
     %OTADATA_OFFSET% build\ota_data_initial.bin ^
-    %APP_OFFSET% build\webradio-usb-dac.bin
+    %APP_OFFSET% build\webradio-usb-audio-n8r8.bin
 if errorlevel 1 (
     echo [ERROR] Merge failed.
     pause

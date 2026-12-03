@@ -8,7 +8,7 @@
 /**
  * Web radio player.
  *
- * Streams an Icecast/Shoutcast station over HTTP(S), decodes MP3 or AAC and
+ * Streams an Icecast/Shoutcast station over HTTP(S), decodes MP3, AAC or FLAC and
  * pushes 16-bit stereo PCM to the USB DAC with audio_output_write().
  *
  *   network task -> byte buffer (PSRAM) -> decoder task -> USB output FIFO
@@ -20,9 +20,10 @@
 typedef struct {
   const char *station;  /* name of the selected station */
   bool streaming;       /* connected to the server and receiving data */
-  const char *codec;    /* "MP3", "AAC" or "-" */
+  const char *codec;    /* "MP3", "AAC", "FLAC" or "-" */
   uint32_t sample_rate; /* sample rate of the stream, 0 if not decoded yet */
   uint8_t channels;
+  uint32_t bitrate_kbps; /* kbit/s of the compressed stream, 0 if unknown */
   uint32_t buffered_bytes; /* compressed bytes waiting for the decoder */
   uint32_t capacity_bytes; /* size of that buffer */
   uint32_t reconnects;     /* connection attempts after the first */
