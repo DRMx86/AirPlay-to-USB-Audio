@@ -17,6 +17,19 @@
 
 static const char *TAG = "main";
 
+/* Pins that must not be used as a plain GPIO on the XIAO ESP32S3 (N8R8):
+ * 19/20 native USB (the DAC), 26-37 flash + octal PSRAM, 43/44 UART0 log. */
+#define PIN_RESERVED(g) \
+  ((g) == 19 || (g) == 20 || ((g) >= 26 && (g) <= 37) || (g) == 43 || (g) == 44)
+#if CONFIG_RADIO_NEXT_BUTTON_GPIO >= 0 && \
+    PIN_RESERVED(CONFIG_RADIO_NEXT_BUTTON_GPIO)
+#error "RADIO_NEXT_BUTTON_GPIO is a reserved pin (USB, flash/PSRAM or UART)"
+#endif
+#if CONFIG_USB_HOST_VBUS_EN_GPIO >= 0 && \
+    PIN_RESERVED(CONFIG_USB_HOST_VBUS_EN_GPIO)
+#error "USB_HOST_VBUS_EN_GPIO is a reserved pin (USB, flash/PSRAM or UART)"
+#endif
+
 #define STATS_PERIOD_MS 5000
 
 static void log_stats(void) {

@@ -14,8 +14,8 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 cd "$PROJECT_DIR"
 
-# Submodule and vendored paths to exclude
-SUBMODULES="components/u8g2 components/u8g2-hal-esp-idf"
+# Vendored paths to exclude (none)
+SUBMODULES=""
 
 export PATH="$(brew --prefix llvm)/bin:$PATH"
 

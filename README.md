@@ -8,27 +8,36 @@ The ESP32-S3 acts as the USB **host**; **UAC 1.0 and UAC 2.0** dongles are suppo
  Wi-Fi ──▶ Icecast stream (HTTP/HTTPS) ──▶ ESP32-S3 (decode) ──USB host──▶ USB DAC dongle ──▶ speakers
 ```
 
-This is a derivative of [airplay-esp32](https://github.com/rbouteiller/airplay-esp32) by
-[rbouteiller](https://github.com/rbouteiller). On the `main` branch the audio source is
-AirPlay; on this branch it is a web radio stream, and the AirPlay, Bluetooth, Ethernet, web
-UI and display code has been removed. The USB host backend comes from `main`. See
-[LICENSE](LICENSE) — **non-commercial use only**.
+Target board: **Seeed Studio XIAO ESP32S3** (8 MB flash, 8 MB octal PSRAM, "N8R8").
+
+Credit: the USB host backend and project skeleton derive from
+[airplay-esp32](https://github.com/rbouteiller/airplay-esp32) by
+[rbouteiller](https://github.com/rbouteiller). All AirPlay, Bluetooth, Ethernet, display and
+I2S/DAC-chip code has been removed from this branch. See [LICENSE](LICENSE) —
+**non-commercial use only**.
 
 ## Hardware
 
-- An ESP32-S3 board with **PSRAM** and **two USB ports**: one USB-UART port (for flashing and
-  logs) and one **native USB** port (GPIO19 = D−, GPIO20 = D+) for the DAC dongle.
+- A **Seeed XIAO ESP32S3**. It has **one** USB-C port, and that is the native USB port
+  (GPIO19 = D−, GPIO20 = D+) the DAC dongle plugs into (via a USB-C OTG adapter). The serial
+  log is on UART0: **GPIO43 (TX, pad D6) / GPIO44 (RX, pad D7)**, read with an external
+  USB-UART adapter at 115200 baud.
 - A USB DAC dongle, **UAC 1.0 or UAC 2.0**, with stereo PCM output and **full-speed** operation
   (the ESP32-S3 USB is full-speed only, 12 Mbps). Cheap UAC 1.0 dongles and Apple's USB-C
   adapter are fine; DACs that only work at high-speed UAC 2.0 will not enumerate.
-- **5 V on the native USB port's VBUS.** The dongle must be powered. If your board does not
-  supply 5 V there, power it externally, or switch it with a GPIO via
-  `CONFIG_USB_HOST_VBUS_EN_GPIO`.
+- **5 V on the USB port's VBUS.** The dongle must be powered. The XIAO has no VBUS switch and
+  its USB-C port is normally a power *input*, so power the dongle with a powered OTG
+  adapter/hub (or a breakout feeding 5 V to VBUS), or switch 5 V with a GPIO via
+  `CONFIG_USB_HOST_VBUS_EN_GPIO`. Power the XIAO itself from the 5V/GND pads or the battery pads.
+- The Wi-Fi antenna (u.FL) attached.
 - A Wi-Fi network (2.4 GHz) with internet access. It is set up from your phone, see below.
 - Optional: a push button between a GPIO and GND to switch stations (`menuconfig`).
 
-The native USB port is taken over by the USB host, so **flash and monitor through the
-USB-UART port**.
+The USB-C port is taken over by the USB host once the firmware runs, so the log is on the UART
+pads. To flash over USB-C, unplug the dongle, hold **BOOT**, tap **RESET**, release BOOT
+(ROM download mode), then run the upload; press RESET afterwards. Flashing through the UART
+pads works too. The BOOT button (GPIO0) can double as the next-station button
+(`RADIO_NEXT_BUTTON_GPIO=0`).
 
 ## Stations
 
@@ -56,9 +65,9 @@ No Wi-Fi details go into the firmware: the radio asks for them on first boot (se
 **Wi-Fi setup** below). PlatformIO:
 
 ```bash
-git clone --recursive https://github.com/DRMx86/AirPlay-to-USB-Audio
+git clone https://github.com/DRMx86/AirPlay-to-USB-Audio
 cd AirPlay-to-USB-Audio
-git checkout webradio-to-USB-Audio
+git checkout webradio-to-USB-Audio-Xiao-N8R8
 pio run -e esp32s3 -t menuconfig     # optional: Web Radio to USB DAC Audio
 pio run -e esp32s3 -t upload
 pio run -e esp32s3 -t monitor
@@ -181,8 +190,8 @@ alt-settings and the UAC version found, which is useful if a particular dongle d
 
 ## Status
 
-**Not yet built or run on hardware.** The sandbox this was written in could not reach the ESP-IDF
-toolchain, so only the following was checked:
+**Not yet built or run on hardware.** The sandboxes this was written and cleaned up in could not
+reach the ESP-IDF toolchain or component registry, so only the following was checked:
 
 - the new code compiles cleanly with `-Wall -Wextra` against the real `esp_audio_codec` and USB
   host headers (with stubs for the rest of ESP-IDF);
@@ -191,7 +200,8 @@ toolchain, so only the following was checked:
   and the digital-gain path;
 - the setup page was rendered in a browser against a mocked device.
 
-A real `idf.py build`, the Wi-Fi setup flow on a phone, and a listening test with your speaker are
+The XIAO ESP32S3 settings (8 MB flash, octal PSRAM, DIO 40 MHz flash, UART0 log) and the removal of the
+AirPlay-era code were reviewed statically. A real `idf.py build`, the Wi-Fi setup flow on a phone, and a listening test with your speaker are
 still to do. Expect to fix small build issues on the first compile.
 
 ## Legal

@@ -24,10 +24,8 @@ jobs:
       image: espressif/idf:v5.5.2
 
     steps:
-      - name: Checkout (with submodules)
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Build with idf.py
         shell: bash
@@ -35,9 +33,7 @@ jobs:
           git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh"
           export IDF_TARGET=esp32s3
-          # Keep the committed dependencies.lock (LVGL 9.5.0): without this the
-          # component manager re-solves and fails with
-          # "MissingKconfigError: LV_USE_FREETYPE".
+          # Keep the pinned versions from the committed dependencies.lock.
           export IDF_COMPONENT_CHECK_NEW_VERSION=0
           if [ -f sdkconfig ]; then echo ">> using committed sdkconfig"; else echo ">> no sdkconfig, using defaults"; fi
           idf.py build
@@ -56,7 +52,7 @@ jobs:
             build/bootloader/bootloader.bin \
             build/partition_table/partition-table.bin \
             build/ota_data_initial.bin \
-            build/airplay2-receiver.bin \
+            build/webradio-usb-dac.bin \
             sdkconfig \
             dependencies.lock; do
             if [ -f "$f" ]; then cp "$f" firmware/; else echo "missing: $f"; fi

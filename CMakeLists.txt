@@ -1,4 +1,4 @@
-# I2S -> USB DAC (USB host) audio bridge for ESP32-S3
+# Web radio -> USB DAC (USB host) for ESP32-S3 (Seeed XIAO ESP32S3)
 cmake_minimum_required(VERSION 3.16)
 
 # Read firmware version from version.txt
@@ -17,4 +17,4 @@ if(IDF_VERSION_MAJOR LESS 5 OR (IDF_VERSION_MAJOR EQUAL 5 AND IDF_VERSION_MINOR 
 endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(airplay2-receiver VERSION ${PROJECT_VER})
+project(webradio-usb-dac VERSION ${PROJECT_VER})
