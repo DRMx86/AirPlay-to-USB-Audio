@@ -44,10 +44,10 @@ const radio_station_t g_stations[] = {
 };
 ```
 
-To add a station, append `{"Name", "http(s)://host:port/mount"},`. Streams must be MP3 or AAC
-(ADTS) from an Icecast server. HTTPS works (certificates are checked against the built-in
+To add a station, append `{"Name", "http(s)://host:port/mount"},`. Streams must be MP3, AAC
+(ADTS) or native FLAC (`audio/flac`) from an Icecast-style server; keep the list alphabetical. HTTPS works (certificates are checked against the built-in
 Mozilla bundle), redirects are followed, and the stream is auto-detected from its
-`Content-Type`. Ogg/Opus/Vorbis streams are not supported. Old Shoutcast v1 servers that
+`Content-Type`. Ogg streams (Opus, Vorbis, Ogg FLAC) are not supported. Old Shoutcast v1 servers that
 answer `ICY 200 OK` instead of `HTTP/1.x 200 OK` are not supported either.
 
 With a button configured, each press switches to the next station. In code, call
@@ -83,7 +83,7 @@ This repository commits a generated `sdkconfig`, and it takes precedence over th
 component manager complains, delete `managed_components/` (and `dependencies.lock`).
 
 The GitHub Actions workflow for this branch (`.github/workflows/webradio-usb-dac-build-N8R2.yml`,
-artifact `webradio-usb-dac-esp32s3-firmware`) builds from the committed `sdkconfig`. Because Wi-Fi
+artifact `webradio-usb-audio-n8r2-firmware`) builds from the committed `sdkconfig`. Because Wi-Fi
 is set up on the device, a CI-built image works like a local one.
 
 ## Wi-Fi setup
@@ -137,8 +137,9 @@ speaker. Change the boot default with `USB_AUDIO_INITIAL_VOLUME_PERCENT` in `men
 | Setup access point name | WebRadio | Name of the setup network. |
 | Setup access point password | empty | Empty = open setup network; 8-63 characters = WPA2. |
 | Connection attempts before the portal | 5 | How often the saved network is tried at boot first. |
-| Stream buffer size | 128 KB | Compressed audio buffered in PSRAM; about 8 s at 128 kbit/s. Rides out Wi-Fi dropouts. |
+| Stream buffer size | 320 KB | Compressed audio buffered in PSRAM; about 20 s at 128 kbit/s MP3, about 2.5 s of FLAC. Rides out Wi-Fi dropouts. |
 | Buffer before playback | 32 KB | Playback starts once this much is buffered. |
+| Buffer before FLAC playback | 96 KB | Same, for FLAC (about 8x the data rate of MP3). |
 | Network timeout | 10 s | The player reconnects after three consecutive read timeouts. |
 | Next-station button GPIO | -1 | Button to GND, internal pull-up. |
 | USB DAC sample rate | 48 kHz | Rate sent to the dongle. Streams at other rates (usually 44.1 kHz) are resampled to it. |
@@ -163,7 +164,7 @@ that setting only plays 44.1 kHz streams correctly.
 - `main/radio/radio_player.c` — the **network task** opens the stream with `Icy-MetaData: 1`,
   follows redirects, strips the interleaved metadata (and logs the current track title) and
   fills the byte buffer. The **decoder task** feeds the buffer to the `esp_audio_codec` simple
-  decoder (MP3 or AAC, picked from `Content-Type`), converts mono to stereo, resamples if the
+  decoder (MP3, AAC or FLAC, picked from `Content-Type`), converts mono to stereo, resamples if the
   stream rate differs from the USB rate and writes to the USB output.
 - Backpressure: the decoder only writes when the USB FIFO has room, so the byte buffer fills
   and TCP slows the server to playback speed. If the dongle is unplugged the audio is

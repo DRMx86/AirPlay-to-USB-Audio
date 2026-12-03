@@ -47,12 +47,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p firmware
-          cp build/merged-binary.bin firmware/webradio-usb-dac-esp32s3-n8r2-merged.bin
+          cp build/merged-binary.bin firmware/webradio-usb-audio-n8r2-merged.bin
           for f in \
             build/bootloader/bootloader.bin \
             build/partition_table/partition-table.bin \
             build/ota_data_initial.bin \
-            build/webradio-usb-dac.bin \
+            build/webradio-usb-audio-n8r2.bin \
             sdkconfig \
             dependencies.lock; do
             if [ -f "$f" ]; then cp "$f" firmware/; else echo "missing: $f"; fi
@@ -62,6 +62,6 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
-          name: webradio-usb-dac-esp32s3-firmware
+          name: webradio-usb-audio-n8r2-firmware
           path: firmware/
           if-no-files-found: error

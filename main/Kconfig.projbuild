@@ -33,12 +33,14 @@ menu "Web Radio to USB DAC Audio"
 
         config RADIO_BUFFER_KB
             int "Stream buffer size (KB)"
-            default 128
+            default 320
             range 16 1024
             help
                 Compressed audio kept between the network and the decoder
                 (allocated in PSRAM when available). It rides out Wi-Fi
-                dropouts: 128 KB is about 8 seconds of a 128 kbit/s stream.
+                dropouts: 320 KB is about 20 seconds of a 128 kbit/s MP3 or
+                about 2.5 seconds of a ~1000 kbit/s FLAC stream. The N8R2
+                module has only 2 MB of PSRAM, so keep this modest.
 
         config RADIO_PREBUFFER_KB
             int "Buffer filled before playback starts (KB)"
@@ -48,6 +50,15 @@ menu "Web Radio to USB DAC Audio"
                 Playback starts once this much audio is buffered. Must be
                 smaller than the stream buffer size. Larger values start more
                 slowly but are less likely to stutter.
+
+        config RADIO_FLAC_PREBUFFER_KB
+            int "Buffer filled before FLAC playback starts (KB)"
+            default 96
+            range 16 1024
+            help
+                Same as above for FLAC streams, which carry about 8 times more
+                data per second than a 128 kbit/s MP3 (96 KB is about 0.8
+                seconds of FLAC). Must be smaller than the stream buffer size.
 
         config RADIO_HTTP_TIMEOUT_MS
             int "Network timeout (ms)"
