@@ -1,5 +1,5 @@
 /**
- * Web radio player: HTTP(S) Icecast stream -> MP3/AAC decode -> USB DAC.
+ * Web radio player: HTTP(S) Icecast stream -> MP3/AAC/FLAC decode -> USB DAC.
  *
  * Two tasks connected by a byte buffer:
  *
@@ -38,10 +38,25 @@
 
 #define BUFFER_BYTES    ((size_t)CONFIG_RADIO_BUFFER_KB * 1024)
 #define PREBUFFER_BYTES ((size_t)CONFIG_RADIO_PREBUFFER_KB * 1024)
+/* FLAC is about 8x the bitrate of a 128 kbit/s MP3, so it needs more buffered
+ * before playback starts to ride out the same Wi-Fi hiccups. */
+#define FLAC_PREBUFFER_BYTES ((size_t)CONFIG_RADIO_FLAC_PREBUFFER_KB * 1024)
 
 #if CONFIG_RADIO_PREBUFFER_KB >= CONFIG_RADIO_BUFFER_KB
 #error "CONFIG_RADIO_PREBUFFER_KB must be smaller than CONFIG_RADIO_BUFFER_KB"
 #endif
+#if CONFIG_RADIO_FLAC_PREBUFFER_KB >= CONFIG_RADIO_BUFFER_KB
+#error "CONFIG_RADIO_FLAC_PREBUFFER_KB must be smaller than CONFIG_RADIO_BUFFER_KB"
+#endif
+
+#define BITRATE_WINDOW_MS 4000
+/* VBR detection: the measured bitrate of the last BR_HIST windows.  A constant
+ * bitrate stream varies by only a few percent (chunk granularity); a VBR or
+ * FLAC stream varies much more. */
+#define BR_HIST          6
+#define BR_MIN_SAMPLES   4
+#define BR_VBR_SET_PCT   12 /* (max-min)/mean above this: variable */
+#define BR_VBR_CLEAR_PCT 7  /* ...and below this again: constant */
 
 #define NET_CHUNK_BYTES 2048
 #define DEC_CHUNK_BYTES 2048
@@ -78,6 +93,9 @@ static volatile uint32_t s_reconnects;
 static volatile uint32_t s_decode_errors;
 static volatile uint32_t s_rate;
 static volatile uint8_t s_channels;
+static volatile uint32_t s_bitrate_hdr;  /* icy-br header (kbit/s), 0 = none */
+static volatile uint32_t s_bitrate_kbps; /* bitrate shown on the page */
+static volatile bool s_vbr;              /* the stream has a variable bitrate */
 static char s_title[96];
 
 /* ── HTTP ────────────────────────────────────────────────────────────────── */
@@ -85,6 +103,7 @@ static char s_title[96];
 typedef struct {
   char content_type[64];
   int metaint;
+  int bitrate_kbps; /* icy-br, 0 if the server did not say */
 } http_info_t;
 
 static esp_err_t http_event(esp_http_client_event_t *evt) {
@@ -95,12 +114,17 @@ static esp_err_t http_event(esp_http_client_event_t *evt) {
               sizeof(info->content_type));
     } else if (strcasecmp(evt->header_key, "icy-metaint") == 0) {
       info->metaint = atoi(evt->header_value);
+    } else if (strcasecmp(evt->header_key, "icy-br") == 0) {
+      info->bitrate_kbps = atoi(evt->header_value); /* "128" or "128,128" */
     }
   }
   return ESP_OK;
 }
 
 static esp_audio_simple_dec_type_t codec_from_content_type(const char *ct) {
+  if (strcasestr(ct, "flac") != NULL) {
+    return ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC; /* native FLAC (not Ogg FLAC) */
+  }
   if (strcasestr(ct, "aac") != NULL) {
     return ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
   }
@@ -272,12 +296,14 @@ static void stream_once(size_t idx, uint32_t sel) {
   esp_audio_simple_dec_type_t codec =
       codec_from_content_type(info.content_type);
   if (codec == ESP_AUDIO_SIMPLE_DEC_TYPE_NONE) {
-    ESP_LOGE(TAG, "Unsupported stream type \"%s\" (need MP3 or AAC)",
+    ESP_LOGE(TAG, "Unsupported stream type \"%s\" (need MP3, AAC or native FLAC)",
              info.content_type);
     /* Keep the connection pointless to retry quickly: caller backs off. */
     goto done;
   }
   s_codec = codec;
+  s_bitrate_hdr = info.bitrate_kbps > 0 ? (uint32_t)info.bitrate_kbps : 0;
+  s_bitrate_kbps = s_bitrate_hdr;
   icy.metaint = info.metaint;
   icy.to_meta = info.metaint;
   ESP_LOGI(TAG, "Streaming \"%s\" (%s, metadata every %d bytes)", st->name,
@@ -378,17 +404,85 @@ static void net_task(void *arg) {
 
 /* ── Decoder ─────────────────────────────────────────────────────────────── */
 
+/* Common CBR rates: a measured 127.6 kbit/s is shown as the 128 it really is. */
+static uint32_t snap_bitrate(uint32_t kbps) {
+  static const uint16_t k_rates[] = {32,  40,  48,  56,  64,  80,  96,
+                                     112, 128, 160, 192, 224, 256, 320};
+  for (size_t i = 0; i < sizeof(k_rates) / sizeof(k_rates[0]); i++) {
+    uint32_t r = k_rates[i];
+    uint32_t diff = kbps > r ? kbps - r : r - kbps;
+    if (diff * 100 <= r * 4) { /* within 4 % */
+      return r;
+    }
+  }
+  return kbps;
+}
+
+typedef struct {
+  uint32_t hist[BR_HIST];
+  size_t n;    /* samples held */
+  size_t head; /* next slot */
+} br_state_t;
+
+static void br_reset(br_state_t *b) {
+  memset(b, 0, sizeof(*b));
+  s_vbr = false;
+  s_bitrate_kbps = s_bitrate_hdr;
+}
+
+/* Feed one measured window (kbit/s); updates s_vbr and s_bitrate_kbps.
+ * Constant bitrate: a steady number (the icy-br value, else the snapped
+ * average).  Variable bitrate: the live measured value, so it moves. */
+static void br_update(br_state_t *b, uint32_t measured) {
+  b->hist[b->head] = measured;
+  b->head = (b->head + 1) % BR_HIST;
+  if (b->n < BR_HIST) {
+    b->n++;
+  }
+  uint32_t lo = UINT32_MAX, hi = 0;
+  uint64_t sum = 0;
+  for (size_t i = 0; i < b->n; i++) {
+    uint32_t v = b->hist[i];
+    lo = v < lo ? v : lo;
+    hi = v > hi ? v : hi;
+    sum += v;
+  }
+  uint32_t avg = (uint32_t)(sum / b->n);
+
+  if (s_codec == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC) {
+    s_vbr = true; /* lossless: always variable */
+  } else if (b->n >= BR_MIN_SAMPLES && avg > 0) {
+    uint32_t spread_pct = (uint32_t)((uint64_t)(hi - lo) * 100 / avg);
+    if (!s_vbr && spread_pct > BR_VBR_SET_PCT) {
+      s_vbr = true;
+    } else if (s_vbr && spread_pct < BR_VBR_CLEAR_PCT) {
+      s_vbr = false;
+    }
+  }
+
+  if (s_vbr) {
+    s_bitrate_kbps = measured;
+  } else if (s_bitrate_hdr > 0) {
+    s_bitrate_kbps = s_bitrate_hdr;
+  } else {
+    s_bitrate_kbps = snap_bitrate(avg);
+  }
+}
+
 typedef struct {
   esp_audio_simple_dec_handle_t dec;
   esp_audio_simple_dec_type_t type;
   uint8_t *pcm; /* decoder output */
   size_t pcm_cap;
+  int16_t *conv;        /* 24/32-bit decoder output -> 16-bit */
+  size_t conv_cap;      /* samples */
   int16_t *stereo;      /* mono/multichannel -> stereo scratch */
   size_t stereo_cap;    /* frames */
   int16_t *resampled;   /* resampler output */
   size_t resampled_cap; /* frames */
   uint32_t rate;
   uint8_t channels;
+  uint8_t bits; /* bits per sample of the decoder output: 16, 24 or 32 */
   bool format_ok;
   bool resampling;
   uint32_t gen;
@@ -401,9 +495,12 @@ static void dec_close(dec_state_t *d) {
   }
   d->rate = 0;
   d->channels = 0;
+  d->bits = 16;
   d->format_ok = false;
   d->resampling = false;
   s_rate = 0;
+  s_bitrate_kbps = 0;
+  s_vbr = false;
   s_channels = 0;
   audio_resample_destroy();
 }
@@ -536,6 +633,44 @@ static bool grow_pcm(dec_state_t *d, size_t needed) {
   return true;
 }
 
+/* FLAC can be 24-bit (or 32-bit): keep the top 16 bits, rounded.  24-bit
+ * samples are packed in 3 bytes, 32-bit samples in 4 (little endian). */
+static const int16_t *convert_to_16(dec_state_t *d, const uint8_t *src,
+                                    size_t frames) {
+  size_t samples = frames * d->channels;
+  if (samples > d->conv_cap) {
+    int16_t *p = realloc(d->conv, samples * sizeof(int16_t));
+    if (!p) {
+      ESP_LOGE(TAG, "Out of memory for the 16-bit conversion buffer");
+      return NULL;
+    }
+    d->conv = p;
+    d->conv_cap = samples;
+  }
+  for (size_t i = 0; i < samples; i++) {
+    int32_t v;
+    if (d->bits == 24) {
+      const uint8_t *s = src + i * 3;
+      v = (int32_t)(((uint32_t)s[0] << 8) | ((uint32_t)s[1] << 16) |
+                    ((uint32_t)s[2] << 24)) >>
+          8;
+      v = (v + 128) >> 8;
+    } else {
+      const uint8_t *s = src + i * 4;
+      v = (int32_t)((uint32_t)s[0] | ((uint32_t)s[1] << 8) |
+                    ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 24));
+      v = (int32_t)(((int64_t)v + 32768) >> 16);
+    }
+    if (v > 32767) {
+      v = 32767;
+    } else if (v < -32768) {
+      v = -32768;
+    }
+    d->conv[i] = (int16_t)v;
+  }
+  return d->conv;
+}
+
 static void decode_chunk(dec_state_t *d, uint8_t *data, size_t len) {
   esp_audio_simple_dec_raw_t raw = {.buffer = data, .len = (uint32_t)len};
 
@@ -561,11 +696,13 @@ static void decode_chunk(dec_state_t *d, uint8_t *data, size_t len) {
       if (esp_audio_simple_dec_get_info(d->dec, &info) == ESP_AUDIO_ERR_OK &&
           info.channel > 0 &&
           (info.sample_rate != d->rate || info.channel != d->channels)) {
-        if (info.bits_per_sample != 16) {
+        if (info.bits_per_sample != 16 && info.bits_per_sample != 24 &&
+            info.bits_per_sample != 32) {
           ESP_LOGE(TAG, "Unsupported %u-bit decoder output",
                    info.bits_per_sample);
           return;
         }
+        d->bits = (uint8_t)info.bits_per_sample;
         size_t need = SLICE_FRAMES;
         if (need > d->stereo_cap) {
           free(d->stereo);
@@ -579,8 +716,16 @@ static void decode_chunk(dec_state_t *d, uint8_t *data, size_t len) {
         dec_set_format(d, info.sample_rate, info.channel);
       }
       if (d->format_ok) {
-        size_t frames = out.decoded_size / (2u * d->channels);
-        if (!output_pcm(d, (const int16_t *)out.buffer, frames)) {
+        size_t bytes_per_sample = d->bits / 8u;
+        size_t frames = out.decoded_size / (bytes_per_sample * d->channels);
+        const int16_t *pcm16 = (const int16_t *)out.buffer;
+        if (d->bits != 16) {
+          pcm16 = convert_to_16(d, out.buffer, frames);
+          if (!pcm16) {
+            return;
+          }
+        }
+        if (!output_pcm(d, pcm16, frames)) {
           return;
         }
       }
@@ -613,6 +758,10 @@ static void dec_task(void *arg) {
   }
 
   bool prebuffering = true;
+  uint32_t meas_bytes = 0;
+  TickType_t meas_start = xTaskGetTickCount();
+  br_state_t br;
+  br_reset(&br);
 
   while (true) {
     if (s_gen != d.gen) {
@@ -623,15 +772,24 @@ static void dec_task(void *arg) {
       }
       audio_output_flush();
       prebuffering = true;
+      meas_bytes = 0;
+      meas_start = xTaskGetTickCount();
+      br_reset(&br);
       s_dec_gen = d.gen;
       continue;
     }
 
     if (prebuffering) {
-      if (xStreamBufferBytesAvailable(s_sb) >= PREBUFFER_BYTES) {
+      size_t need = s_codec == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC
+                        ? FLAC_PREBUFFER_BYTES
+                        : PREBUFFER_BYTES;
+      if (xStreamBufferBytesAvailable(s_sb) >= need) {
         prebuffering = false;
+        meas_bytes = 0;
+        meas_start = xTaskGetTickCount();
+        br_reset(&br);
         ESP_LOGI(TAG, "Buffered %u KB, starting playback",
-                 (unsigned)(PREBUFFER_BYTES / 1024));
+                 (unsigned)(need / 1024));
       } else {
         vTaskDelay(pdMS_TO_TICKS(20));
         continue;
@@ -642,6 +800,19 @@ static void dec_task(void *arg) {
         xStreamBufferReceive(s_sb, in, DEC_CHUNK_BYTES, pdMS_TO_TICKS(100));
     if (n == 0) {
       continue;
+    }
+
+    /* The decoder is paced to playback speed, so the bytes it consumes per
+     * second are the stream's real bitrate.  br_update() tells constant from
+     * variable bitrate and shows the live value only for variable streams. */
+    meas_bytes += (uint32_t)n;
+    TickType_t now = xTaskGetTickCount();
+    if ((now - meas_start) >= pdMS_TO_TICKS(BITRATE_WINDOW_MS)) {
+      uint32_t ms = (uint32_t)((now - meas_start) * portTICK_PERIOD_MS);
+      uint32_t measured = (uint32_t)(((uint64_t)meas_bytes * 8 + ms / 2) / ms);
+      meas_bytes = 0;
+      meas_start = now;
+      br_update(&br, measured);
     }
 
     if (!d.dec && !dec_open(&d, s_codec)) {
@@ -671,7 +842,7 @@ esp_err_t radio_player_start(void) {
     return ESP_ERR_NO_MEM;
   }
 
-  BaseType_t ok = xTaskCreatePinnedToCore(dec_task, "radio_dec", 12288, NULL, 6,
+  BaseType_t ok = xTaskCreatePinnedToCore(dec_task, "radio_dec", 20480, NULL, 6,
                                           NULL, DEC_CORE);
   if (ok != pdPASS) {
     return ESP_ERR_NO_MEM;
@@ -724,6 +895,8 @@ void radio_player_get_stats(radio_player_stats_t *stats) {
                      ? esp_audio_simple_dec_get_name(codec)
                      : "-";
   stats->sample_rate = s_rate;
+  stats->bitrate_kbps = s_rate ? s_bitrate_kbps : 0;
+  stats->vbr = s_rate ? s_vbr : false;
   stats->channels = s_channels;
   stats->buffered_bytes =
       s_sb ? (uint32_t)xStreamBufferBytesAvailable(s_sb) : 0;

@@ -3,9 +3,9 @@
  *
  * Supports both UAC 1.0 and UAC 2.0 devices.  Espressif's usb_host_uac
  * component only handles UAC 1.0, so this backend talks to the native
- * ESP-IDF USB Host library directly (ported from the airplay-esp32 `main`
- * branch, where it is proven on UAC 2.0 devices such as the Apple USB-C
- * adapter and on UAC 1.0 DACs):
+ * ESP-IDF USB Host library directly (derived from the upstream project credited in the
+ * README; proven on UAC 2.0 devices such as the Apple USB-C adapter and on
+ * UAC 1.0 DACs):
  *
  *   - registers a USB host client
  *   - on device connect: parses the active config descriptor and finds an
@@ -21,14 +21,14 @@
  *     the dongle only offers wider slots.
  *
  * Data path:
- *   capture task --audio_output_write()--> FIFO --iso OUT callbacks--> dongle
+ *   decoder task --audio_output_write()--> FIFO --iso OUT callbacks--> dongle
  *
  * The dongle's endpoint is assumed synchronous/adaptive (no feedback EP); the
  * nominal data rate is sent.  Fractional packet sizing makes 44.1 kHz exact.
  *
  * Wiring: the S3's native USB OTG port (GPIO19 D-, GPIO20 D+) with 5 V on
- * VBUS.  The USB-UART port cannot be used for this, and it takes over the
- * native USB-Serial/JTAG port, so flash and monitor over the UART port.
+ * VBUS.  The host takes the native port over, so flash and read the
+ * serial log through the UART port (UART0, GPIO43 TX / GPIO44 RX).
  * The ESP32-S3 USB is full-speed only (12 Mbps): high-speed-only UAC 2.0
  * devices will not work.
  */

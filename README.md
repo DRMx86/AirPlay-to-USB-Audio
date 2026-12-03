@@ -8,16 +8,18 @@ The ESP32-S3 acts as the USB **host**; **UAC 1.0 and UAC 2.0** dongles are suppo
  Wi-Fi ──▶ Icecast stream (HTTP/HTTPS) ──▶ ESP32-S3 (decode) ──USB host──▶ USB DAC dongle ──▶ speakers
 ```
 
-This is a derivative of [airplay-esp32](https://github.com/rbouteiller/airplay-esp32) by
-[rbouteiller](https://github.com/rbouteiller). On the `main` branch the audio source is
-AirPlay; on this branch it is a web radio stream, and the AirPlay, Bluetooth, Ethernet, web
-UI and display code has been removed. The USB host backend comes from `main`. See
-[LICENSE](LICENSE) — **non-commercial use only**.
+Target board: **ESP32-S3 DevKitC-1 style board with an N16R8 module** (16 MB flash, 8 MB octal PSRAM).
+
+Credit: the USB host backend and project skeleton derive from
+[airplay-esp32](https://github.com/rbouteiller/airplay-esp32) by
+[rbouteiller](https://github.com/rbouteiller). All AirPlay, Bluetooth, Ethernet, display and
+I2S/DAC-chip code has been removed from this branch. See [LICENSE](LICENSE) —
+**non-commercial use only**.
 
 ## Hardware
 
-- An ESP32-S3 board with **PSRAM** and **two USB ports**: one USB-UART port (for flashing and
-  logs) and one **native USB** port (GPIO19 = D−, GPIO20 = D+) for the DAC dongle.
+- An ESP32-S3 board with **PSRAM** (N16R8: 8 MB) and **two USB ports**: one USB-UART port (for
+  flashing and logs) and one **native USB** port (GPIO19 = D−, GPIO20 = D+) for the DAC dongle.
 - A USB DAC dongle, **UAC 1.0 or UAC 2.0**, with stereo PCM output and **full-speed** operation
   (the ESP32-S3 USB is full-speed only, 12 Mbps). Cheap UAC 1.0 dongles and Apple's USB-C
   adapter are fine; DACs that only work at high-speed UAC 2.0 will not enumerate.
@@ -28,7 +30,8 @@ UI and display code has been removed. The USB host backend comes from `main`. Se
 - Optional: a push button between a GPIO and GND to switch stations (`menuconfig`).
 
 The native USB port is taken over by the USB host, so **flash and monitor through the
-USB-UART port**.
+USB-UART port**. The BOOT button (GPIO0) can double as the next-station button
+(`RADIO_NEXT_BUTTON_GPIO=0`).
 
 ## Stations
 
@@ -41,10 +44,10 @@ const radio_station_t g_stations[] = {
 };
 ```
 
-To add a station, append `{"Name", "http(s)://host:port/mount"},`. Streams must be MP3 or AAC
-(ADTS) from an Icecast server. HTTPS works (certificates are checked against the built-in
+To add a station, append `{"Name", "http(s)://host:port/mount"},`. Streams must be MP3, AAC
+(ADTS) or native FLAC (`audio/flac`) from an Icecast-style server; keep the list alphabetical. HTTPS works (certificates are checked against the built-in
 Mozilla bundle), redirects are followed, and the stream is auto-detected from its
-`Content-Type`. Ogg/Opus/Vorbis streams are not supported. Old Shoutcast v1 servers that
+`Content-Type`. Ogg streams (Opus, Vorbis, Ogg FLAC) are not supported. Old Shoutcast v1 servers that
 answer `ICY 200 OK` instead of `HTTP/1.x 200 OK` are not supported either.
 
 With a button configured, each press switches to the next station. In code, call
@@ -56,7 +59,7 @@ No Wi-Fi details go into the firmware: the radio asks for them on first boot (se
 **Wi-Fi setup** below). PlatformIO:
 
 ```bash
-git clone --recursive https://github.com/DRMx86/AirPlay-to-USB-Audio
+git clone https://github.com/DRMx86/AirPlay-to-USB-Audio
 cd AirPlay-to-USB-Audio
 git checkout webradio-to-USB-Audio
 pio run -e esp32s3 -t menuconfig     # optional: Web Radio to USB DAC Audio
@@ -79,8 +82,8 @@ This repository commits a generated `sdkconfig`, and it takes precedence over th
 `sdkconfig.defaults*` files. If you built an earlier version in the same checkout and the
 component manager complains, delete `managed_components/` (and `dependencies.lock`).
 
-The GitHub Actions workflow for this branch (`.github/workflows/webradio-usb-dac-build.yml`,
-artifact `webradio-usb-dac-esp32s3-firmware`) builds from the committed `sdkconfig`. Because Wi-Fi
+The GitHub Actions workflow for this branch (`.github/workflows/webradio-usb-dac-build-N16R8.yml`,
+artifact `webradio-usb-audio-n16r8-firmware`) builds from the committed `sdkconfig`. Because Wi-Fi
 is set up on the device, a CI-built image works like a local one.
 
 ## Wi-Fi setup
@@ -134,8 +137,9 @@ speaker. Change the boot default with `USB_AUDIO_INITIAL_VOLUME_PERCENT` in `men
 | Setup access point name | WebRadio | Name of the setup network. |
 | Setup access point password | empty | Empty = open setup network; 8-63 characters = WPA2. |
 | Connection attempts before the portal | 5 | How often the saved network is tried at boot first. |
-| Stream buffer size | 128 KB | Compressed audio buffered in PSRAM; about 8 s at 128 kbit/s. Rides out Wi-Fi dropouts. |
+| Stream buffer size | 512 KB | Compressed audio buffered in PSRAM; about 32 s at 128 kbit/s MP3, about 4 s of FLAC. Rides out Wi-Fi dropouts. |
 | Buffer before playback | 32 KB | Playback starts once this much is buffered. |
+| Buffer before FLAC playback | 128 KB | Same, for FLAC (about 8x the data rate of MP3). |
 | Network timeout | 10 s | The player reconnects after three consecutive read timeouts. |
 | Next-station button GPIO | -1 | Button to GND, internal pull-up. |
 | USB DAC sample rate | 48 kHz | Rate sent to the dongle. Streams at other rates (usually 44.1 kHz) are resampled to it. |
@@ -160,7 +164,7 @@ that setting only plays 44.1 kHz streams correctly.
 - `main/radio/radio_player.c` — the **network task** opens the stream with `Icy-MetaData: 1`,
   follows redirects, strips the interleaved metadata (and logs the current track title) and
   fills the byte buffer. The **decoder task** feeds the buffer to the `esp_audio_codec` simple
-  decoder (MP3 or AAC, picked from `Content-Type`), converts mono to stereo, resamples if the
+  decoder (MP3, AAC or FLAC, picked from `Content-Type`), converts mono to stereo, resamples if the
   stream rate differs from the USB rate and writes to the USB output.
 - Backpressure: the decoder only writes when the USB FIFO has room, so the byte buffer fills
   and TCP slows the server to playback speed. If the dongle is unplugged the audio is
@@ -181,8 +185,8 @@ alt-settings and the UAC version found, which is useful if a particular dongle d
 
 ## Status
 
-**Not yet built or run on hardware.** The sandbox this was written in could not reach the ESP-IDF
-toolchain, so only the following was checked:
+**Not yet built or run on hardware.** The sandboxes this was written and cleaned up in could not
+reach the ESP-IDF toolchain or component registry, so only the following was checked:
 
 - the new code compiles cleanly with `-Wall -Wextra` against the real `esp_audio_codec` and USB
   host headers (with stubs for the rest of ESP-IDF);
@@ -191,7 +195,8 @@ toolchain, so only the following was checked:
   and the digital-gain path;
 - the setup page was rendered in a browser against a mocked device.
 
-A real `idf.py build`, the Wi-Fi setup flow on a phone, and a listening test with your speaker are
+The ESP32-S3 N16R8 settings (16 MB flash, octal PSRAM, QIO 80 MHz flash, UART0 log) and the removal of the
+AirPlay-era code were reviewed statically. A real `idf.py build`, the Wi-Fi setup flow on a phone, and a listening test with your speaker are
 still to do. Expect to fix small build issues on the first compile.
 
 ## Legal

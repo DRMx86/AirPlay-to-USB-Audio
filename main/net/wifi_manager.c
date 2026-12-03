@@ -831,7 +831,7 @@ static esp_err_t stations_get(httpd_req_t *req) {
   radio_player_stats_t st;
   radio_player_get_stats(&st);
 
-  size_t cap = 700 + g_station_count * 140;
+  size_t cap = 800 + g_station_count * 140;
   char *p = malloc(cap);
   if (!p) {
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "memory");
@@ -850,6 +850,14 @@ static esp_err_t stations_get(httpd_req_t *req) {
   j_raw(&j, s_vol_boot ? "true" : "false");
   j_raw(&j, ",\"title\":");
   j_str(&j, st.title);
+  j_raw(&j, ",\"codec\":");
+  j_str(&j, st.codec);
+  j_raw(&j, ",\"bitrate\":");
+  j_int(&j, (int)st.bitrate_kbps);
+  j_raw(&j, ",\"vbr\":");
+  j_raw(&j, st.vbr ? "true" : "false");
+  j_raw(&j, ",\"rate\":");
+  j_int(&j, (int)st.sample_rate);
   j_raw(&j, ",\"stations\":[");
   for (size_t i = 0; i < g_station_count; i++) {
     if (i) {

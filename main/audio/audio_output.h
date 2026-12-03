@@ -35,8 +35,8 @@ esp_err_t audio_output_init(void);
 /**
  * Queue interleaved stereo 16-bit PCM for the USB DAC.
  *
- * Never blocks.  If the buffer is full the excess frames are dropped (this is
- * how slow clock drift between the I2S source and the USB DAC is absorbed).
+ * Never blocks.  If the buffer is full the excess frames are dropped (the radio
+ * player checks the free space first, so this only happens on a race).
  *
  * @param pcm     Interleaved L,R int16 samples
  * @param frames  Number of stereo frames (not samples, not bytes)

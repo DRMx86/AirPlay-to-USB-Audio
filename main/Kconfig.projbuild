@@ -33,12 +33,13 @@ menu "Web Radio to USB DAC Audio"
 
         config RADIO_BUFFER_KB
             int "Stream buffer size (KB)"
-            default 128
-            range 16 1024
+            default 512
+            range 16 2048
             help
                 Compressed audio kept between the network and the decoder
                 (allocated in PSRAM when available). It rides out Wi-Fi
-                dropouts: 128 KB is about 8 seconds of a 128 kbit/s stream.
+                dropouts: 512 KB is about 32 seconds of a 128 kbit/s MP3 or
+                about 4 seconds of a ~1000 kbit/s FLAC stream.
 
         config RADIO_PREBUFFER_KB
             int "Buffer filled before playback starts (KB)"
@@ -48,6 +49,15 @@ menu "Web Radio to USB DAC Audio"
                 Playback starts once this much audio is buffered. Must be
                 smaller than the stream buffer size. Larger values start more
                 slowly but are less likely to stutter.
+
+        config RADIO_FLAC_PREBUFFER_KB
+            int "Buffer filled before FLAC playback starts (KB)"
+            default 128
+            range 16 1024
+            help
+                Same as above for FLAC streams, which carry about 8 times more
+                data per second than a 128 kbit/s MP3 (128 KB is about 1
+                second of FLAC). Must be smaller than the stream buffer size.
 
         config RADIO_HTTP_TIMEOUT_MS
             int "Network timeout (ms)"
@@ -65,6 +75,9 @@ menu "Web Radio to USB DAC Audio"
                 Optional push button wired between this GPIO and GND (the
                 internal pull-up is enabled). Each press switches to the next
                 station in main/radio/stations.c.
+                GPIO0 is the on-board BOOT button on DevKitC-1 boards (usable as
+                the button). Do not use GPIO19/20 (USB), GPIO43/44 (serial log)
+                or GPIO22-37 (missing / flash / PSRAM).
 
     endmenu
 
@@ -134,7 +147,9 @@ menu "Web Radio to USB DAC Audio"
                 GPIO driven HIGH at start-up to switch 5 V onto the USB host
                 port's VBUS (e.g. a load switch). Leave at -1 if the board
                 already supplies 5 V to the native USB port VBUS. The DAC
-                dongle needs 5 V on VBUS to power up.
+                dongle needs 5 V on VBUS to power up. If the native USB
+                port does not supply 5 V, power the dongle externally (powered
+                OTG adapter/hub) or add a load switch on a free GPIO.
 
     endmenu
 

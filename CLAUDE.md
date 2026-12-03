@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Web Radio to USB DAC — firmware that streams an Icecast web radio (MP3 or AAC, HTTP or HTTPS) over Wi-Fi and plays it on a USB DAC dongle. The ESP32-S3 is the USB **host** (native USB port); UAC 1.0 and UAC 2.0 dongles are supported. Derived from the airplay-esp32 project; on `main` the source is AirPlay, here it is a web radio stream, and AirPlay, Bluetooth, Ethernet, web UI, displays and buttons were removed.
+Web Radio to USB DAC — firmware that streams an Icecast web radio (MP3 or AAC, HTTP or HTTPS) over Wi-Fi and plays it on a USB DAC dongle. The ESP32-S3 is the USB **host** (native USB port); UAC 1.0 and UAC 2.0 dongles are supported. Target board: ESP32-S3 DevKitC-1 style with an N16R8 module (16 MB flash, 8 MB octal PSRAM; UART port for flash/log, native USB port = host). Derived from the upstream airplay-esp32 project (credit in README); all AirPlay, Bluetooth, Ethernet, display and I2S/DAC-chip code was removed.
 
 ## Build & Flash
 
@@ -23,7 +23,7 @@ idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3" buil
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-Build environments: `esp32s3` (default) and `esp32s3-jtag`. Sdkconfig defaults are layered via `cmake_extra_args` (left-to-right override). Custom config: create `user_platformio.ini` to extend an environment.
+Build environments: `esp32s3` (default) and `esp32s3-jtag` (USB-JTAG is unavailable: the native USB port is the host port). Sdkconfig defaults are layered via `cmake_extra_args` (left-to-right override). Custom config: create `user_platformio.ini` to extend an environment.
 
 ## Architecture
 
@@ -45,12 +45,8 @@ main/
     └── audio_resample.c/.h   # sinc resampler wrapper (stream rate -> USB rate)
 
 components/
-├── boards/                   # Board support (esp32-generic, esp32s2/s3-generic, waveshare-esp32p4)
-├── audio-resampler/          # sinc-based audio resampler
-├── dac*/                     # DAC drivers, unused by this firmware (kept from the upstream project)
-├── display/, u8g2*/          # unused; only the stub is built (display Kconfig menu was removed)
-├── spiffs_storage/           # unused
-└── board_utils/
+├── boards/                   # ESP32-S3 N16R8 board support + partitions.csv (16 MB, 2x6 MB OTA)
+└── audio-resampler/          # sinc-based audio resampler
 ```
 
 ## Key Conventions
@@ -62,13 +58,15 @@ components/
 - **Wi-Fi manager**: credentials live in NVS namespace `wifi` (not in Kconfig/sdkconfig; the old `RADIO_WIFI_*` options are gone). `s_sta_wanted` says whether the station should keep (re)connecting; the portal sets it false and disconnects so scans work. A boot with a saved network that fails `CONFIG_WIFI_MAX_RETRY` times opens the portal; once it has connected, drops are retried forever. A new network from the page is only saved after it gets an IP (`s_trying_new`), and a failed attempt falls back to the old one; the page follows progress by polling `/api/status` (`attempt`/`result`). The HTTP server stays up on the home network. No authentication.
 - **Volume**: starts at `CONFIG_USB_AUDIO_INITIAL_VOLUME_PERCENT` and is applied in `setup_device()` before streaming starts; never set Feature Units to 0 dB (that is the maximum). `audio_output_set_volume_percent()` maps 0-100 % onto the top 60 dB of each Feature Unit's range (UAC1: GET_MIN/MAX/RES, UAC2: RANGE; master channel, else channels 1+2), mutes at 0, and falls back to a digital gain in `audio_output_write()` when no Feature Unit has a volume. Control transfers are serialised by `s_ctrl_lock` (HTTP task and USB setup task share EP0).
 - **Reconnects**: failures back off 1 s -> 10 s; after three consecutive read timeouts (`CONFIG_RADIO_HTTP_TIMEOUT_MS` each) the stream is reopened.
-- **Stream support**: MP3 and AAC (ADTS) only, chosen from `Content-Type` (missing type defaults to MP3). Ogg and old Shoutcast v1 (`ICY 200 OK`) are unsupported.
+- **Stream support**: MP3, AAC (ADTS) and native FLAC (`audio/flac`), chosen from `Content-Type` (missing type defaults to MP3). Ogg (incl. Ogg FLAC) and old Shoutcast v1 (`ICY 200 OK`) are unsupported. FLAC needs a bigger prebuffer (`RADIO_FLAC_PREBUFFER_KB`) and 24/32-bit output is reduced to 16-bit in `convert_to_16()`.
+- **Bitrate / sample rate**: `/api/stations` returns `bitrate` (kbit/s: `icy-br` header, or measured from the bytes the decoder consumes per 4 s window), `vbr` and `rate` (stream Hz); the page shows e.g. `128kbps · 44.1kHz` under the PLAYING label. `br_update()` keeps the last 6 measurements: constant streams show a steady value (icy-br, else snapped average); a spread above 12 % (always for FLAC) marks the stream VBR and the page then shows the live value as `VBR 187kbps`.
+- **Stations**: `main/radio/stations.c` is kept alphabetical; the saved station is stored as an index, so re-ordering the list changes which station a saved index points to.
 - **USB host**: ESP32-S3 USB is full-speed only. The native USB port is taken over by the host, so flash/monitor via the UART port. UAC 2.0: rate set on every Clock Source entity before selecting the alt; UAC 1.0: rate set on the endpoint after SET_INTERFACE. `usb_host_interface_claim()` does not send SET_INTERFACE; the explicit control transfer is required.
 - **Committed sdkconfig**: `sdkconfig` is tracked (despite `.gitignore`), uses CRLF line endings and overrides `sdkconfig.defaults*`. When changing defaults, change it too and keep its line endings. Keep it free of secrets: Wi-Fi credentials are entered on the device.
 - **Host-side tests**: the descriptor parser, packet sizing and volume code can be tested on a PC by `#include`-ing `audio_output_usb_host.c` into a test with stubbed FreeRTOS/USB calls (real `usb/*.h` headers from the esp-usb repo, `host/usb/include`). The same trick works for `radio_player.c` (ICY splitting, content-type mapping) and `wifi_manager.c` (form parsing, JSON escaping); build `captive_dns.c` as a separate object (both define `s_ip`). Link with `-no-pie -Wl,--unresolved-symbols=ignore-all` so untouched ESP-IDF calls need no fakes.
 - **Component structure**: Each component has its own `CMakeLists.txt` with `idf_component_register()`.
-- **Git submodules**: `u8g2` and `u8g2-hal-esp-idf` are still declared as submodules — clone with `--recursive`.
-- **Project name**: the CMake project is still called `airplay2-receiver` so existing local scripts that reference `build/airplay2-receiver.bin` keep working.
+- **Project name**: the CMake project is `webradio-usb-audio-n16r8`, so the app binary is `build/webradio-usb-audio-n16r8.bin` (used by the workflow and `merge-webradio-usb-audio-n16r8.bat`).
+- **N16R8 pins**: GPIO19/20 USB, GPIO43/44 UART0 log, GPIO22-37 missing/flash/PSRAM. `main.c` has `#error` guards for the button and VBUS GPIO options.
 
 ## Code Quality
 
@@ -81,14 +79,14 @@ components/
 **Pre-commit hook**: auto-formats staged C/H files with clang-format, runs clang-tidy (requires `build/compile_commands.json`). Install via `git config core.hooksPath .githooks`.
 
 **CI** (`.github/workflows/ci-release.yml`): On push/PR to `main`:
-- `format-check`: clang-format dry-run on all C/H files (excludes `components/u8g2`)
+- `format-check`: clang-format dry-run on all C/H files 
 - `lint-check`: clang-tidy on build output (requires ESP-IDF v5.5 toolchain)
 - `build`: compiles the esp32s3 target config
 - `release`: auto-creates GitHub release with merged firmware bins (only on push)
 
 **Local tooling** (in `scripts/`):
 ```bash
-scripts/format.sh          # Format all C/H files (excludes u8g2 submodule)
+scripts/format.sh          # Format all C/H files
 scripts/lint.sh            # Run clang-tidy on all C/H files
 scripts/lint.sh --fix      # Attempt to auto-fix clang-tidy issues
 ```
