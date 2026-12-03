@@ -65,6 +65,9 @@ menu "Web Radio to USB DAC Audio"
                 Optional push button wired between this GPIO and GND (the
                 internal pull-up is enabled). Each press switches to the next
                 station in main/radio/stations.c.
+                GPIO0 is the on-board BOOT button on DevKitC-1 boards (usable as
+                the button). Do not use GPIO19/20 (USB), GPIO43/44 (serial log)
+                or GPIO22-32 (missing / flash / PSRAM).
 
     endmenu
 
@@ -134,7 +137,9 @@ menu "Web Radio to USB DAC Audio"
                 GPIO driven HIGH at start-up to switch 5 V onto the USB host
                 port's VBUS (e.g. a load switch). Leave at -1 if the board
                 already supplies 5 V to the native USB port VBUS. The DAC
-                dongle needs 5 V on VBUS to power up.
+                dongle needs 5 V on VBUS to power up. If the native USB
+                port does not supply 5 V, power the dongle externally (powered
+                OTG adapter/hub) or add a load switch on a free GPIO.
 
     endmenu
 

@@ -17,6 +17,21 @@
 
 static const char *TAG = "main";
 
+/* Pins that must not be used as a plain GPIO on an ESP32-S3 N8R2 board:
+ * 19/20 native USB (the DAC), 22-25 do not exist, 26-32 flash + quad PSRAM,
+ * 43/44 UART0 log. */
+#define PIN_RESERVED(g) \
+  ((g) == 19 || (g) == 20 || ((g) >= 22 && (g) <= 32) || (g) == 43 || \
+   (g) == 44)
+#if CONFIG_RADIO_NEXT_BUTTON_GPIO >= 0 && \
+    PIN_RESERVED(CONFIG_RADIO_NEXT_BUTTON_GPIO)
+#error "RADIO_NEXT_BUTTON_GPIO is a reserved pin (USB, flash/PSRAM, missing or UART)"
+#endif
+#if CONFIG_USB_HOST_VBUS_EN_GPIO >= 0 && \
+    PIN_RESERVED(CONFIG_USB_HOST_VBUS_EN_GPIO)
+#error "USB_HOST_VBUS_EN_GPIO is a reserved pin (USB, flash/PSRAM, missing or UART)"
+#endif
+
 #define STATS_PERIOD_MS 5000
 
 static void log_stats(void) {

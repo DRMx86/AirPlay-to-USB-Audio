@@ -16,8 +16,6 @@ jobs:
             sdkconfig: "sdkconfig.defaults;sdkconfig.defaults.esp32s3"
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: "recursive"
 
       - name: Build ${{ matrix.name }}
         uses: espressif/esp-idf-ci-action@v1
